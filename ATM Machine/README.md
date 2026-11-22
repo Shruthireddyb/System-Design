@@ -48,3 +48,53 @@
 | **Scalability** | Stateless Bank Server + Load Balancer | 1000s of ATMs can connect, Horizontal scaling | Stateful Server - Single point of failure |
 | **Failure Handling** | If network fails, Transaction rolled back, Show error | No money loss, User can retry | Allow offline withdrawal - Double spend risk |
 | **Denominations** | 2000, 500, 200, 100 - Priority to higher notes first | Less notes to dispense, Faster | Random - More notes, Slower |
+
+## Concurrency Handling
+
+### 1. Problem
+- Same account used from two ATMs at same time
+- Risk of double withdrawal and negative balance
+
+### 2. Account Locking
+- Lock on `account_id` before withdrawal
+- Use `SELECT ... FOR UPDATE` on account row
+- Only one transaction per account at a time
+
+### 3. Optimistic Locking
+- Use `version` column on `account` table
+- Reject withdrawal if version changed
+- User retries with latest balance
+
+### 4. Atomic Transaction
+- Balance check + Cash dispense + Transaction log in one transaction
+- Rollback if cash dispense fails
+- No money deducted without cash given
+
+### 5. Idempotency
+- Each ATM transaction has unique `transaction_id`
+- Retry with same id returns same result
+- Prevents double debit on network timeout
+
+### 6. Distributed Lock
+- Use Redis `SETNX` / Redlock on `account:{account_id}`
+- Prevents race across multiple ATMs / servers
+
+### 7. Cash Inventory Lock
+- Lock on ATM cash tray during dispense
+- Prevents two users getting same cash
+- Update ATM cash balance atomically
+
+### 8. Daily Limit Check
+- Check daily limit inside same transaction
+- Prevents bypassing limit via parallel withdrawals
+
+### 9. Timeout & Reversal
+- If ATM times out after debit, auto-reversal entry created
+- Failed transaction refunded to account
+- Reconciliation job runs to fix stuck transactions
+
+### 10. Cache Handling
+- Do not cache account balance for withdrawal
+- Always read balance from DB for money operations
+- Cache only for non-critical data like ATM location
+  
