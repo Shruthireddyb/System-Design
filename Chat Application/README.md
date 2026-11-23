@@ -44,3 +44,59 @@ A real-time messaging platform supporting 1-1 chat, group chat, presence (online
 | **Repository** | `UserRepository`, `MessageRepository`, `ChatRepository` | Separate DB logic from business logic, easy to switch PostgreSQL to Cassandra | **SRP + DIP** - Business logic doesn't depend on DB | SQL queries inside Controller / Service - untestable, hard to change DB |
 | **Facade** | `ChatFacade.sendMessage()` | One simple method hides - Validate, Save, Publish, Notify, Update Cache | **SRP** - Client sees one interface | Client has to call 5 services in correct order every time |
 | **Command** | Send, Edit, Delete, Forward, React to Message | Each action is an object - can be queued, retried, undone, logged | **OCP + SRP** - New action = new class | One service with 20 methods, no retry / queue support |
+
+## Concurrency Handling
+
+### 1. Problem
+- Many users send messages in same group at same time
+- Risk of out-of-order messages, duplicate messages, wrong unread count
+
+### 2. Message Ordering
+- Use per-conversation sequence number
+- Generate sequence with atomic increment in DB / Redis
+- Messages displayed in sequence order, not arrival time
+
+### 3. Idempotency
+- Each message has unique `client_message_id`
+- Retry with same id returns same message
+- Prevents duplicate message on network retry
+
+### 4. Optimistic Locking
+- Use `version` column on `conversation` for last message update
+- Reject stale update if version changed
+- Retry with latest conversation state
+
+### 5. Distributed Lock
+- Use Redis `SETNX` / Redlock on `conversation:{conversation_id}`
+- Only one server updates conversation metadata at a time
+
+### 6. Atomic Transaction
+- Message save + Conversation last_message update + Unread count in one transaction
+- Rollback if any part fails
+- No message without unread count update
+
+### 7. Unread Count Handling
+- Use atomic increment `INCR` in Redis / DB
+- Avoid read-modify-write race
+- Reset count atomically on message read
+
+### 8. Queue For Delivery
+- Messages go through queue per conversation
+- Processed sequentially to maintain order
+- Prevents DB overload during group spikes
+
+### 9. Online Presence Race
+- Use Redis with TTL for user online status
+- Last heartbeat wins
+- Avoid stale online status after disconnect
+
+### 10. Edit / Delete Race
+- Only sender can edit / delete own message
+- Check `sender_id` + `version` before update
+- Show `edited` / `deleted` state to all users via socket
+
+### 11. Cache Handling
+- Cache last message and unread count in Redis
+- Update cache only after DB commit
+- Invalidate cache on edit / delete
+  
