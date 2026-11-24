@@ -49,3 +49,16 @@ This project is a complete system design for a high-scale food delivery platform
 | **Facade** | `OrderFacade.placeOrder()` | One method hides - Validate, Check Stock, Payment, Assign Driver, Notify | **SRP** - Client sees one simple interface |
 | **Command** | Place, Cancel, Refund, Reorder, Rate Order | Each action is an object - can be queued, retried, logged, undone | **OCP + SRP** - New action = new class |
 | **Microservices** | User, Restaurant, Order, Payment, Delivery, Notification Services | Scale Order and Delivery independently during lunch / dinner peak | **SRP** - One service, one responsibility |
+
+## Concurrency Handling 
+
+- **Order Placement:** Use idempotency key to avoid duplicate orders on retry / double-click
+- **Inventory / Stock:** Use optimistic locking with `version` column, decrement only if stock > 0
+- **Rider Assignment:** Use distributed lock (Redis `SET NX`) - only 1 rider gets 1 order
+- **Payment:** Idempotent payment API + transaction status check before refund / retry
+- **Restaurant Accept/Reject:** Use DB row lock `SELECT FOR UPDATE` on order row
+- **Delivery Status:** Use state machine - `PLACED -> CONFIRMED -> PREPARING -> PICKED -> DELIVERED`, no backward jump
+- **Race Condition:** Use atomic operations in Redis / DB for wallet balance & coupon usage
+- **Coupon / Offer:** Use `UNIQUE` constraint + atomic decrement, 1 coupon = 1 use per user
+- **Real-time Updates:** Use WebSocket / Kafka events, not polling, to avoid stale status
+- **Scaling:** Use Kafka queue for order events + horizontal scaling for order service
