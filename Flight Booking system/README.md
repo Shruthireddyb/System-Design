@@ -96,3 +96,16 @@ A scalable, transaction-safe flight booking platform with PNR generation, seat l
 | **Command** | Book, Cancel, Reschedule, Refund, Web Check-in, Add Baggage | Each action is an object - can be queued, retried, logged, undone | **OCP + SRP** - New action = new class |
 | **Saga Pattern** | Distributed Booking - Flight Hold -> Payment -> Confirm Seat -> Issue Ticket | If Payment fails, Saga compensates - Release Seat, Refund, Cancel PNR. No partial booking | **Reliability** - No distributed transaction needed |
 | **Microservices** | User, Flight Search, Booking, Payment, Notification, Pricing Services | Scale Search 10x during festival sale, Booking stays stable | **SRP** - One service, one responsibility |
+
+## Concurrency Handling
+
+- **Seat Booking:** Use pessimistic lock `SELECT FOR UPDATE` on seat row, hold seat for 10 min with TTL
+- **Double Booking:** Use `UNIQUE` constraint on `(flight_id, seat_no)` + DB transaction, only 1 booking succeeds
+- **Inventory / Seats:** Use optimistic locking with `version` column, decrement only if `available_seats > 0`
+- **Payment:** Use idempotency key to avoid duplicate charge on retry / double-click
+- **Payment Timeout:** Use background job to auto-release seat if payment not completed in 10 min
+- **Search / Caching:** Cache flight search in Redis, invalidate cache on booking / cancellation
+- **Race Condition:** Use Redis distributed lock `SET NX` for same flight + seat booking
+- **Cancellation:** Use atomic increment of `available_seats` + refund in same transaction
+- **Price Change:** Lock price at booking time, store `price_snapshot` in booking table
+- **Scaling:** Use Kafka queue for booking events + separate services for Search, Booking, Payment
