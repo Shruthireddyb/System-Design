@@ -48,3 +48,16 @@ Examples:
 | **State Pattern** | Job State - PENDING, RUNNING, SUCCESS, FAILED, RETRYING, CANCELLED, TIMEOUT | Each state has its own behaviour, no big `if-else` for status | **OCP + SRP** |
 | **Template Method** | `BaseJob.execute()` - Pre-check -> Execute -> Post-log -> Update DB | Common flow fixed, only `doExecute()` changes per job | **OCP** - Reuse common code |
 | **Microservices** | Scheduler Service, Worker Service, API Service, Monitoring Service | Scale Workers 10x during peak, Scheduler stays stable | **SRP** - One service, one responsibility |
+
+## Concurrency Handling
+
+- **Single Execution:** Use DB row lock / Redis lock `SET NX` with TTL, only 1 worker picks a job
+- **Duplicate Jobs:** Use unique `job_id + idempotency_key` in DB, skip if already exists
+- **Job Claiming:** Use atomic `UPDATE ... WHERE status='PENDING'` + `RETURNING`, only 1 worker wins
+- **Stuck Jobs:** Use heartbeat / lease timeout, if worker crashes, job goes back to `PENDING` after 30s
+- **Retries:** Use exponential backoff + max retries (3), move to Dead Letter Queue (DLQ) after failure
+- **Concurrent Workers:** Use queue partitioning / sharding by `job_type`, scale workers independently
+- **Cron Overlap:** Use `max_concurrent_runs = 1` and skip / queue if previous run still running
+- **Distributed Lock:** Use Redis Redlock / ZooKeeper for leader election, only leader triggers cron
+- **Ordering:** Use priority queue for high-priority jobs, FIFO for normal jobs
+- **Scaling:** Use Kafka / SQS queue + horizontal worker pods, auto-scale on queue depth
