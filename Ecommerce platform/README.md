@@ -46,3 +46,36 @@
 | **State Pattern** | Order State - PENDING, PAID, CONFIRMED, SHIPPED, OUT_FOR_DELIVERY, DELIVERED, CANCELLED, RETURNED | Each state has its own behaviour, no big `if-else` for order status | **OCP + SRP** |
 | **Template Method** | `BasePayment.process()` - Validate -> Deduct -> Confirm -> Log | Common payment flow fixed, only `doPay()` changes per gateway | **OCP** - Reuse common code |
 | **Microservices** | User Service, Product Service, Cart Service, Order Service, Payment Service, Inventory Service, Notification Service, Search Service | Scale Product Search 10x during Big Billion Days, Payment stays stable | **SRP** - One service, one responsibility |
+
+## Concurrency Handling
+
+### 1. Inventory Management
+- **Pessimistic Locking:** Use `SELECT ... FOR UPDATE` on product row during checkout
+- **Optimistic Locking:** Use `version` column, update only if version matches, retry on conflict
+- **Redis Atomic Decrement:** Use atomic `DECR` for stock, fast and thread-safe
+- **Stock Reservation:** Reserve stock for 10-15 mins after checkout, release if payment fails
+
+### 2. Order Creation
+- **Idempotency Key:** Client sends unique key, server returns same order on retry
+- **Unique Constraint:** Unique index on `user_id + idempotency_key`
+- **Distributed Lock:** Redis Redisson lock per `product_id` for critical section
+
+### 3. Payment Handling
+- **Single Attempt Lock:** Lock order status to `PAYMENT_PROCESSING`, block second attempt
+- **Webhook Idempotency:** Process payment webhook once using `payment_id` check
+- **Saga Pattern:** If payment succeeds but inventory fails, trigger refund + release stock
+
+### 4. Cart & Checkout
+- **Atomic Update:** Use Redis `INCR / DECR` or DB transaction for quantity change
+- **Versioning:** Use version on cart items to avoid last-write-wins
+
+### 5. High Traffic / Flash Sale
+- **Queue Based Processing:** Push orders to Kafka, process sequentially
+- **Rate Limiting:** Limit requests per user / IP during flash sale
+- **Read-Through Cache:** Serve product details from Redis
+- **Sharding:** Shard orders by `user_id` to reduce lock contention
+
+### 6. Database Level
+- **Transactions:** ACID transaction for Order + Payment + Inventory
+- **Isolation Level:** `READ_COMMITTED` for reads, `SERIALIZABLE` for payment flows
+- **Deadlock Prevention:** Always acquire locks in same order - Product -> Inventory -> Order
