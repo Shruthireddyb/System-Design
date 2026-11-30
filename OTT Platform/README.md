@@ -46,3 +46,45 @@ OTT Platform is a microservices based video streaming system that handles 10M+ c
 | **State Pattern** | Subscription State - TRIAL, ACTIVE, EXPIRED, CANCELLED, GRACE_PERIOD | Each state decides - Can watch? Show paywall? | **OCP + SRP** |
 | **Template Method** | `BaseTranscoder.process()` - Upload -> Transcode -> Generate Thumbnails -> Store in S3 -> Publish | Common video pipeline fixed, only `transcode()` changes per format | **OCP** - Reuse common code |
 | **Microservices** | User Service, Content Service, Catalog Service, Subscription Service, Payment Service, Streaming Service, Recommendation Service, Notification Service, Search Service | Scale Streaming 10x on new movie release, Recommendation stays stable | **SRP** - One service, one responsibility |
+
+## Concurrency Handling
+
+### 1. Video Streaming & Playback
+- CDN caching to serve video chunks from edge servers
+- Adaptive Bitrate Streaming - auto switch 1080p / 720p / 480p
+- HTTP Range Requests - stream only required chunk
+- Connection pooling for DB / Redis
+
+### 2. Concurrent Viewers / Live Count
+- Redis atomic `INCR` / `DECR` for views, likes, live viewers
+- Write-Behind - update Redis instantly, sync to DB in batches
+- Sharded counters per region to avoid hotspot
+
+### 3. Profiles & Watch History
+- Optimistic Locking using `version` field
+- Last-Write-Wins for resume position using latest timestamp
+- Redis lock per `user_id` for max 4 screens limit
+- JWT + Redis session store
+
+### 4. Subscription & Payment
+- Idempotency Key per payment to prevent double charge
+- Lock subscription status to `PAYMENT_PROCESSING`
+- Distributed Lock (Redisson) per `user_id` for upgrade / downgrade
+- Webhook processed once using `payment_id` check
+
+### 5. Recommendations & Search
+- Read-Through Cache - trending / home page in Redis, TTL 5 min
+- Async recommendation generation via background jobs
+- Rate Limiting per user for search / API
+
+### 6. High Traffic / New Release
+- Kafka Queue for watchlist / notifications
+- CDN Pre-Warming before new movie release
+- Auto Scaling during peak hours - 7 PM to 11 PM
+- Circuit Breaker - show cached list if recommendation service fails
+
+### 7. Database Level
+- Read Replicas for browse / search, Master for writes
+- Partition watch history by `user_id` / `month`
+- ACID Transaction for Payment + Subscription together
+- Deadlock prevention - lock order: User -> Subscription -> Payment
