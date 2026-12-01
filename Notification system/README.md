@@ -44,3 +44,41 @@
 | **State Pattern** | Notification State - PENDING, QUEUED, SENT, DELIVERED, FAILED, RETRYING, BOUNCED | Each state has its own behaviour, no big `if-else` for status | **OCP + SRP** |
 | **Template Method** | `BaseSender.send()` - Validate -> Render Template -> Check Preference -> Send -> Log -> Update Status | Common flow fixed, only `doSend()` changes per channel | **OCP** - Reuse common code |
 | **Microservices** | Notification API Service, Template Service, Preference Service, Dispatcher Service, Worker Service, Tracking Service | Scale Worker 10x during Big Billion Days, Template Service stays stable | **SRP** - One service, one responsibility |
+
+## Concurrency Handling
+
+### 1. Sending Notifications
+- Kafka / SQS Queue - decouple API from sending, handle burst traffic
+- Consumer Groups - multiple workers process queue in parallel
+- Batch Processing - send in batches of 100 / 500, avoid provider throttling
+
+### 2. Duplicate Prevention
+- Idempotency Key per notification - `user_id + event_id`
+- Deduplication Check - check Redis / DB before sending
+- Exactly-Once - store `notification_id` as unique, ignore retry
+
+### 3. Rate Limiting & Throttling
+- Token Bucket per user - max 5 SMS / min, 10 Push / min
+- Provider Rate Limit - respect FCM / Twilio / SES limits
+- Backoff & Retry - exponential backoff on failure, max 3 retries
+
+### 4. User Preferences & Opt-Out
+- Optimistic Locking using `version` on preference table
+- Cache Preferences in Redis - TTL 5 min, invalidate on update
+- Check Opt-Out before sending - avoid sending to unsubscribed user
+
+### 5. High Volume / Broadcast
+- Fan-Out - split 1M users into chunks, process in parallel
+- Partition by `user_id` / `region` to avoid single worker overload
+- Scheduled Notifications - use Delayed Queue, not Cron for 1M users
+
+### 6. Delivery Status Tracking
+- Webhook Idempotency - process delivery callback once using `message_id`
+- Async Status Update - update DB via queue, not on request
+- Write-Behind - update Redis counter first, sync to DB in batches
+
+### 7. Database Level
+- Partition notifications by `user_id` / `month`
+- Read Replicas for history / inbox reads
+- ACID Transaction for Notification + Audit Log together
+- Lock Order - User -> Preference -> Notification to avoid deadlock
