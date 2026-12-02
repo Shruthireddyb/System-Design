@@ -1,4 +1,4 @@
-# Chat Application
+# Chat Application/WhatsApp
 
 > Scalable 1-1 & Group Chat System like WhatsApp, Telegram, Slack - Handles 10M concurrent connections, 1B messages/day
 
